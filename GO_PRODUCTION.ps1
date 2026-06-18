@@ -1,7 +1,7 @@
 # Copy latest IUB code to the TIGO server production folder.
 # Run on the server (or from dev if E: is mapped).
 #
-#   cd "D:\Projects\IUB"
+#   cd "D:\Projects Running\IUB_TEST"
 #   .\GO_PRODUCTION.ps1
 #
 # Or target a custom path:
@@ -13,7 +13,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$ExpectedBuild = "20260617-iub-prod"
+$ExpectedBuild = "20260618-iub-prod"
 
 function Test-HasBuild([string]$Folder, [string]$Build) {
     $py = Join-Path $Folder "app.py"

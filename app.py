@@ -56,7 +56,7 @@ TO_EMAILS = [
 CC_EMAILS: List[str] = []
 
 # When True, send only to TEST_GROUP_NAMES (+ optional TEST_TO_EMAILS), not production lists.
-TEST_MAIL = _env_bool("TEST_MAIL", True)
+TEST_MAIL = _env_bool("TEST_MAIL", False)
 TEST_GROUP_NAMES = [
     "NPM GURU",
 ]
@@ -127,7 +127,7 @@ DASHBOARD_MAX_ROWS = 40
 SMTP_DEBUG = False
 
 # Production deploy tag (GO_PRODUCTION.ps1 checks this)
-IUB_BUILD = "20260617-iub-prod"
+IUB_BUILD = "20260618-iub-prod"
 
 
 def normalize_email_list(items: Sequence[str]) -> List[str]:

@@ -27,6 +27,12 @@ if (-not (Test-Path -LiteralPath $script)) {
     exit 1
 }
 
+if ($env:TEST_MAIL -eq "true" -or $env:TEST_MAIL -eq "1") {
+    Write-Warning "TEST_MAIL is enabled — production run will NOT use full recipient list."
+} else {
+    $env:TEST_MAIL = "false"
+}
+
 Write-Host "IUB production run -> $logFile"
 python $script 2>&1 | Tee-Object -FilePath $logFile
 exit $LASTEXITCODE
