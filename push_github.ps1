@@ -4,7 +4,7 @@ Set-Location -LiteralPath $PSScriptRoot
 
 $gh = "C:\Program Files\GitHub CLI\gh.exe"
 $git = "C:\Program Files\Git\bin\git.exe"
-$repo = "IUB-Automation"
+$repo = "IUB-Automations"
 
 if (-not (Test-Path $gh)) {
     Write-Error "Install GitHub CLI: winget install GitHub.cli"
@@ -30,7 +30,7 @@ if ($remote -notmatch $repo) {
 $exists = & $gh repo view "Dommygenius/$repo" 2>$null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Creating repository: $repo" -ForegroundColor Cyan
-    & $gh repo create $repo --public --description "IUB Automation — hourly DL/FTL health report" --source=. --remote=origin --push
+    & $gh repo create $repo --public --description "IUB Automations — hourly DL/FTL health report" --source=. --remote=origin --push
 } else {
     Write-Host "Repository exists — pushing main" -ForegroundColor Cyan
     & $git push -u origin main
