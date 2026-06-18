@@ -1630,10 +1630,10 @@ def build_excel_attachment(
             bucket_index, latest_hour, dl_alerts or None
         )
         hour_labels = [h.strftime("%H:00") for h in day_hours]
-        ws_dl.append(["RNC", "RBS", *hour_labels])
-        for _reg, rnc, rbs, vals, _ in dl_rows:
-            ws_dl.append([rnc, rbs, *vals])
-        last_col = max(2 + len(hour_labels), 8)
+        ws_dl.append(["RBS", *hour_labels])
+        for _reg, _rnc, rbs, vals, _ in dl_rows:
+            ws_dl.append([rbs, *vals])
+        last_col = max(1 + len(hour_labels), 6)
         last_row = max(1, ws_dl.max_row)
         _format_excel_table(
             ws_dl, header_row=1, last_row=last_row, last_col=last_col, align="left"
