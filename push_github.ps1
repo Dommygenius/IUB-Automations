@@ -10,9 +10,14 @@ if (-not (Test-Path $gh)) {
     Write-Error "Install GitHub CLI: winget install GitHub.cli"
 }
 
-& $gh auth status 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "Log in to GitHub first:" -ForegroundColor Yellow
+$authOk = $false
+try {
+    & $gh auth status *> $null
+    if ($LASTEXITCODE -eq 0) { $authOk = $true }
+} catch { }
+
+if (-not $authOk) {
+    Write-Host "Log in to GitHub (browser will open):" -ForegroundColor Yellow
     & $gh auth login -h github.com -p https -w
 }
 
