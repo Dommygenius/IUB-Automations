@@ -127,7 +127,7 @@ DASHBOARD_MAX_ROWS = 40
 SMTP_DEBUG = False
 
 # Production deploy tag (GO_PRODUCTION.ps1 checks this)
-IUB_BUILD = "20260618-iub-prod"
+IUB_BUILD = "20260709-iub-web"
 
 
 def normalize_email_list(items: Sequence[str]) -> List[str]:
@@ -1666,6 +1666,161 @@ def build_excel_attachment(
     return filename, buffer.getvalue()
 
 
+@dataclass
+class ReportSnapshot:
+    generated_at: dt.datetime
+    latest_hour: dt.datetime
+    week_ago_hour: dt.datetime
+    clock_target_hour: dt.datetime | None
+    comparison_note: str
+    recent_hours: List[dt.datetime]
+    status_label: str
+    status_desc: str
+    band_counts: Tuple[int, int, int]
+    report_alerts: List[Dict[str, object]]
+    display_alerts: List[Dict[str, object]]
+    regional_groups: List[Dict[str, object]]
+    display_groups: List[Dict[str, object]]
+    html_body: str
+    plain_body: str
+    report_filename: str
+    report_bytes: bytes
+    to_list: List[str]
+    cc_list: List[str]
+
+
+def build_report_snapshot(cursor: pyodbc.Cursor) -> ReportSnapshot:
+    rows = fetch_iub_hourly_rows(cursor, LOOKBACK_DAYS)
+    min_date, max_date = fetch_table_date_span(cursor)
+
+    current_hour = dt.datetime.now().replace(minute=0, second=0, microsecond=0)
+    latest_target_hour = current_hour - dt.timedelta(hours=DATA_LAG_HOURS)
+
+    ctx = build_hour_maps(
+        rows,
+        latest_target_hour,
+        cursor=cursor,
+    )
+    latest_hour = ctx.latest_hour
+    week_ago_hour = ctx.week_ago_hour
+    latest_map = ctx.latest_map
+    week_ago_map = ctx.week_ago_map
+    comparison_note = ctx.comparison_note
+    bucket_index = ctx.bucket_index
+    recent_hours = ctx.recent_hours
+    clock_target_hour = ctx.clock_target_hour
+    print(comparison_note)
+    print(
+        f"Latest DB hour: {latest_hour:%Y-%m-%d %H}:00 | "
+        f"TX window: {[h.strftime('%H:00') for h in recent_hours]}"
+    )
+    span = warehouse_span_days(min_date, max_date)
+    print(f"IUB_HRLY DATE_ID span: {min_date} .. {max_date} ({span} day(s) loaded)")
+    if span is not None and span < MIN_DAYS_FOR_WEEKLY_BASELINE:
+        print(
+            "Note: Less than 7 days in IUB_HRLY — using intraday baseline until "
+            "history is backfilled; weekly D-7 compare will apply automatically."
+        )
+    print(f"Rows loaded from {IUB_TABLE}: {len(rows)} hourly aggregates")
+
+    all_alerts = find_increases(latest_map, week_ago_map)
+    report_alerts, regional_groups = prepare_report_alerts(all_alerts)
+    display_alerts = filter_display_alerts(report_alerts)
+    display_groups = build_regional_groups(display_alerts)
+    band_counts = count_last_hour_sites_by_band(report_alerts)
+    report_filename, report_bytes = build_excel_attachment(
+        latest_hour,
+        week_ago_hour,
+        comparison_note,
+        display_alerts,
+        display_groups,
+        band_counts=band_counts,
+        bucket_index=bucket_index,
+        recent_hours=recent_hours,
+    )
+
+    if TEST_MAIL:
+        db_test = fetch_db_recipients(cursor, TEST_GROUP_NAMES)
+        to_list = normalize_email_list([*db_test, *TEST_TO_EMAILS])
+        cc_list: List[str] = []
+        print(
+            f"TEST_MAIL=True — {len(to_list)} test recipient(s) "
+            f"(DB groups {TEST_GROUP_NAMES}: {len(db_test)}, "
+            f"hard-coded test: {len(TEST_TO_EMAILS)})"
+        )
+    else:
+        db_recipients = fetch_db_recipients(cursor)
+        to_list = normalize_email_list([*TO_EMAILS, *db_recipients])
+        cc_list = normalize_email_list(CC_EMAILS)
+        print(
+            f"Recipients: {len(to_list)} "
+            f"(hard-coded {len(TO_EMAILS)}, db {len(db_recipients)} from {GROUP_NAMES})"
+        )
+    if not to_list:
+        raise RuntimeError("No recipients found. Check TO_EMAILS/DB recipients config.")
+
+    status_label, _, _, status_desc = derive_overall_status(report_alerts, regional_groups)
+    plain_body = format_alert_body(
+        latest_hour,
+        week_ago_hour,
+        report_alerts,
+        regional_groups,
+        comparison_note,
+        all_alerts=all_alerts,
+        recent_hours=recent_hours,
+    )
+
+    html_kwargs = dict(
+        bucket_index=bucket_index,
+        recent_hours=recent_hours,
+        clock_target_hour=clock_target_hour,
+    )
+    html_common = dict(
+        band_counts=band_counts,
+        **html_kwargs,
+    )
+    if status_label == "HEALTHY":
+        html_body = build_status_html(
+            latest_hour,
+            week_ago_hour,
+            comparison_note,
+            report_alerts,
+            [],
+            **html_common,
+        )
+    else:
+        html_body = build_status_html(
+            latest_hour,
+            week_ago_hour,
+            comparison_note,
+            display_alerts,
+            display_groups,
+            **html_common,
+        )
+
+    return ReportSnapshot(
+        generated_at=dt.datetime.now(),
+        latest_hour=latest_hour,
+        week_ago_hour=week_ago_hour,
+        clock_target_hour=clock_target_hour,
+        comparison_note=comparison_note,
+        recent_hours=list(recent_hours),
+        status_label=status_label,
+        status_desc=status_desc,
+        band_counts=band_counts,
+        report_alerts=list(report_alerts),
+        display_alerts=list(display_alerts),
+        regional_groups=list(regional_groups),
+        display_groups=list(display_groups),
+        html_body=html_body,
+        plain_body=plain_body,
+        report_filename=report_filename,
+        report_bytes=report_bytes,
+        to_list=to_list,
+        cc_list=cc_list,
+    )
+
+
 def send_email(
     to_list: Sequence[str],
     cc_list: Sequence[str],
@@ -1726,182 +1881,79 @@ def execute_report(
     try:
         with pyodbc.connect(DEFAULT_SQL_CONN) as conn:
             cursor = conn.cursor()
-            rows = fetch_iub_hourly_rows(cursor, LOOKBACK_DAYS)
-            min_date, max_date = fetch_table_date_span(cursor)
-
-            current_hour = dt.datetime.now().replace(minute=0, second=0, microsecond=0)
-            latest_target_hour = current_hour - dt.timedelta(hours=DATA_LAG_HOURS)
-
-            ctx = build_hour_maps(
-                rows,
-                latest_target_hour,
-                cursor=cursor,
-            )
-            latest_hour = ctx.latest_hour
-            week_ago_hour = ctx.week_ago_hour
-            latest_map = ctx.latest_map
-            week_ago_map = ctx.week_ago_map
-            comparison_note = ctx.comparison_note
-            bucket_index = ctx.bucket_index
-            recent_hours = ctx.recent_hours
-            clock_target_hour = ctx.clock_target_hour
-            print(comparison_note)
-            print(
-                f"Latest DB hour: {latest_hour:%Y-%m-%d %H}:00 | "
-                f"TX window: {[h.strftime('%H:00') for h in recent_hours]}"
-            )
-            span = warehouse_span_days(min_date, max_date)
-            print(f"IUB_HRLY DATE_ID span: {min_date} .. {max_date} ({span} day(s) loaded)")
-            if span is not None and span < MIN_DAYS_FOR_WEEKLY_BASELINE:
-                print(
-                    "Note: Less than 7 days in IUB_HRLY — using intraday baseline until "
-                    "history is backfilled; weekly D-7 compare will apply automatically."
-                )
-            print(f"Rows loaded from {IUB_TABLE}: {len(rows)} hourly aggregates")
-
-            all_alerts = find_increases(latest_map, week_ago_map)
-            report_alerts, regional_groups = prepare_report_alerts(all_alerts)
-            display_alerts = filter_display_alerts(report_alerts)
-            display_groups = build_regional_groups(display_alerts)
-            band_counts = count_last_hour_sites_by_band(report_alerts)
-            report_filename, report_bytes = build_excel_attachment(
-                latest_hour,
-                week_ago_hour,
-                comparison_note,
-                display_alerts,
-                display_groups,
-                band_counts=band_counts,
-                bucket_index=bucket_index,
-                recent_hours=recent_hours,
-            )
-            attachments = [
-                (
-                    report_filename,
-                    report_bytes,
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                )
-            ]
-
-            if TEST_MAIL:
-                db_test = fetch_db_recipients(cursor, TEST_GROUP_NAMES)
-                to_list = normalize_email_list([*db_test, *TEST_TO_EMAILS])
-                cc_list: List[str] = []
-                print(
-                    f"TEST_MAIL=True — {len(to_list)} test recipient(s) "
-                    f"(DB groups {TEST_GROUP_NAMES}: {len(db_test)}, "
-                    f"hard-coded test: {len(TEST_TO_EMAILS)})"
-                )
-            else:
-                db_recipients = fetch_db_recipients(cursor)
-                to_list = normalize_email_list([*TO_EMAILS, *db_recipients])
-                cc_list = normalize_email_list(CC_EMAILS)
-                print(
-                    f"Recipients: {len(to_list)} "
-                    f"(hard-coded {len(TO_EMAILS)}, db {len(db_recipients)} from {GROUP_NAMES})"
-                )
-            if not to_list:
-                raise RuntimeError("No recipients found. Check TO_EMAILS/DB recipients config.")
-
-            status_label, _, _, _ = derive_overall_status(report_alerts, regional_groups)
-            body = format_alert_body(
-                latest_hour,
-                week_ago_hour,
-                report_alerts,
-                regional_groups,
-                comparison_note,
-                all_alerts=all_alerts,
-                recent_hours=recent_hours,
-            )
-
-            html_kwargs = dict(
-                bucket_index=bucket_index,
-                recent_hours=recent_hours,
-                clock_target_hour=clock_target_hour,
-            )
-            html_common = dict(
-                band_counts=band_counts,
-                **html_kwargs,
-            )
-            if status_label == "HEALTHY":
-                html_body = build_status_html(
-                    latest_hour,
-                    week_ago_hour,
-                    comparison_note,
-                    report_alerts,
-                    [],
-                    **html_common,
-                )
-            else:
-                html_body = build_status_html(
-                    latest_hour,
-                    week_ago_hour,
-                    comparison_note,
-                    display_alerts,
-                    display_groups,
-                    **html_common,
-                )
+            snapshot = build_report_snapshot(cursor)
 
             if write_html_path:
                 out = os.path.abspath(write_html_path)
                 with open(out, "w", encoding="utf-8") as fh:
-                    fh.write(html_body)
+                    fh.write(snapshot.html_body)
                 print(f"HTML preview saved: {out}")
                 print("Open in Chrome/Edge and toggle light/dark (browser or OS theme).")
 
             if not send_mail:
                 return 0
 
+            attachments = [
+                (
+                    snapshot.report_filename,
+                    snapshot.report_bytes,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            ]
+
             if preview_mail:
                 subject = (
                     f"[PREVIEW] IUB HTML — light/dark template — "
-                    f"{latest_hour:%Y-%m-%d %H}:00"
+                    f"{snapshot.latest_hour:%Y-%m-%d %H}:00"
                 )
                 mail_attachments: Sequence[Tuple[str, bytes, str]] = ()
             elif TEST_MAIL:
                 subject = (
-                    f"[TEST] IUB — {status_label} — {len(report_alerts)} sites — "
-                    f"{latest_hour:%Y-%m-%d %H}:00"
+                    f"[TEST] IUB — {snapshot.status_label} — {len(snapshot.report_alerts)} sites — "
+                    f"{snapshot.latest_hour:%Y-%m-%d %H}:00"
                 )
                 mail_attachments = attachments
-            elif status_label == "HEALTHY":
+            elif snapshot.status_label == "HEALTHY":
                 if not SEND_HEALTHY_STATUS_EMAIL:
                     print("Healthy — email disabled (SEND_HEALTHY_STATUS_EMAIL=False).")
                     return 0
-                subject = f"[OK] IUB critical check — {latest_hour:%Y-%m-%d %H}:00"
+                subject = f"[OK] IUB critical check — {snapshot.latest_hour:%Y-%m-%d %H}:00"
                 mail_attachments = attachments
-            elif status_label == "IMPACTED":
+            elif snapshot.status_label == "IMPACTED":
                 subject = (
-                    f"[ALERT] IUB dashboard — {len(report_alerts)} sites — "
-                    f"{latest_hour:%Y-%m-%d %H}:00"
+                    f"[ALERT] IUB dashboard — {len(snapshot.report_alerts)} sites — "
+                    f"{snapshot.latest_hour:%Y-%m-%d %H}:00"
                 )
                 mail_attachments = attachments
             else:
                 subject = (
-                    f"[WARN] IUB dashboard — {len(report_alerts)} sites Δ≥{REPORT_MIN_DELTA_PCT:.0f}% — "
-                    f"{latest_hour:%Y-%m-%d %H}:00"
+                    f"[WARN] IUB dashboard — {len(snapshot.report_alerts)} sites "
+                    f"Δ≥{REPORT_MIN_DELTA_PCT:.0f}% — "
+                    f"{snapshot.latest_hour:%Y-%m-%d %H}:00"
                 )
                 mail_attachments = attachments
 
             if not SMTP_USER:
-                print(body)
-                print(f"\nHTML length: {len(html_body)} chars (email not sent — no SMTP_USER)")
+                print(snapshot.plain_body)
+                print(f"\nHTML length: {len(snapshot.html_body)} chars (email not sent — no SMTP_USER)")
                 return 0
 
             send_result = send_email(
-                to_list,
-                cc_list,
+                snapshot.to_list,
+                snapshot.cc_list,
                 subject,
-                body,
-                html_body,
+                snapshot.plain_body,
+                snapshot.html_body,
                 attachments=mail_attachments,
             )
-            minor_n, major_n, critical_n = band_counts
+            minor_n, major_n, critical_n = snapshot.band_counts
             total_n = minor_n + major_n + critical_n
             print(
-                f"Email sent. status={status_label}, "
+                f"Email sent. status={snapshot.status_label}, "
                 f"total_sites={total_n}, "
-                f"listed={len(display_alerts)} signals (Major/Critical, Δ≥{DISPLAY_LIST_MIN_PCT:.0f}%), "
-                f"regions={len(display_groups)}, "
+                f"listed={len(snapshot.display_alerts)} signals "
+                f"(Major/Critical, Δ≥{DISPLAY_LIST_MIN_PCT:.0f}%), "
+                f"regions={len(snapshot.display_groups)}, "
                 f"bands: minor={minor_n}, major={major_n}, critical={critical_n}, "
                 f"message_id={send_result['message_id']}, "
                 f"accepted={len(send_result['accepted'])}"
