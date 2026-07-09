@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>House Tracker</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="hero">
+      <h1>🏠 House Tracker</h1>
+      <p id="today-label">Loading…</p>
+    </header>
+
+    <section id="panel-home" class="panel active">
+      <div class="section-title">Priority</div>
+      <div id="priority-cards"></div>
+
+      <div class="section-title">Six Rooms</div>
+      <div id="room-grid" class="card-grid"></div>
+    </section>
+
+    <section id="panel-toilet" class="panel">
+      <div id="toilet-detail"></div>
+      <button class="btn btn-primary" style="width:100%;margin-top:16px" id="btn-log-toilet">Log toilet cleaning</button>
+      <ul id="toilet-history" class="history-list"></ul>
+    </section>
+
+    <section id="panel-electricity" class="panel">
+      <div id="electricity-detail"></div>
+      <button class="btn btn-primary" style="width:100%;margin-top:16px" id="btn-log-electricity">Log electricity payment</button>
+      <ul id="electricity-history" class="history-list"></ul>
+    </section>
+  </div>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-panel="home"><span class="icon">🏠</span>Home</button>
+    <button class="nav-btn" data-panel="toilet"><span class="icon">🚽</span>Toilet</button>
+    <button class="nav-btn" data-panel="electricity"><span class="icon">⚡</span>Power</button>
+  </nav>
+
+  <div id="modal-backdrop" class="modal-backdrop">
+    <div class="modal">
+      <h2 id="modal-title">Log activity</h2>
+      <form id="modal-form">
+        <div id="modal-fields"></div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-secondary" id="modal-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    window.HOUSE_ACTIVITY_TYPES = {{ activity_types | tojson }};
+  </script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

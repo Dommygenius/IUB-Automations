@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>House Tracker — Login</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="login-page">
+    <div class="login-card">
+      <h1>🏠 House Tracker</h1>
+      <p>Enter your access token to open the dashboard on this device.</p>
+      <form id="login-form">
+        <div class="form-group">
+          <label for="token">Access token</label>
+          <input id="token" name="token" type="password" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%">Open dashboard</button>
+      </form>
+    </div>
+  </div>
+  <script>
+    document.getElementById('login-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const token = document.getElementById('token').value.trim();
+      if (token) {
+        window.location.href = '/?token=' + encodeURIComponent(token);
+      }
+    });
+  </script>
+</body>
+</html>
