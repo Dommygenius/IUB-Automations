@@ -13,7 +13,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$ExpectedBuild = "20260618-iub-prod"
+$ExpectedBuild = "20260709-iub-web"
 
 function Test-HasBuild([string]$Folder, [string]$Build) {
     $py = Join-Path $Folder "app.py"
@@ -38,10 +38,13 @@ if (-not (Test-Path $Dst)) {
 
 $files = @(
     "app.py",
+    "web_server.py",
     "requirements.txt",
     "config.example.env",
     "run_production.ps1",
+    "run_web.ps1",
     "install_hourly_task.ps1",
+    "install_web_task.ps1",
     "GO_PRODUCTION.ps1"
 )
 
@@ -71,4 +74,6 @@ Write-Host "  1. Copy config.example.env -> .env and set SQL_CONN / SMTP_PASS"
 Write-Host "  2. pip install -r requirements.txt"
 Write-Host "  3. .\run_production.ps1          (one live test)"
 Write-Host "  4. .\install_hourly_task.ps1     (schedule hourly)"
+Write-Host "  5. .\run_web.ps1                 (web dashboard for phone/browser)"
+Write-Host "  6. .\install_web_task.ps1        (start dashboard at boot)"
 Write-Host ""

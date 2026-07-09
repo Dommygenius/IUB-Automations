@@ -68,6 +68,48 @@ python app.py --preview-mail       # preview email (no Excel attachment)
 | Listing | **Major + Critical only** (Minor counted, not listed) |
 | KPI strip | Total sites, Minor, Major, Critical, Regions |
 
+## Web dashboard (iPhone / browser)
+
+View the live IUB dashboard from Safari on your phone (same data as the email).
+
+### On the TIGO server
+
+```powershell
+cd "E:\Projects Running\IUB"
+copy config.example.env .env
+# Set WEB_ACCESS_TOKEN to a strong secret in .env
+pip install -r requirements.txt
+.\run_web.ps1
+```
+
+### Open on iPhone
+
+1. Connect to office VPN or Wi‑Fi that can reach the TIGO server
+2. In Safari open: `http://<server-ip>:8080/?token=YOUR_TOKEN`
+3. Add to Home Screen for quick access (Share → Add to Home Screen)
+
+### API endpoints
+
+| URL | Purpose |
+|-----|---------|
+| `/` | Full HTML dashboard (auto-refresh) |
+| `/api/status` | JSON summary for quick checks |
+| `/api/refresh` | Force refresh (POST) |
+| `/api/download` | Latest Excel attachment |
+| `/health` | Server health check |
+
+### Keep dashboard running at boot
+
+```powershell
+.\install_web_task.ps1
+```
+
+| Setting | Default | Meaning |
+|--------|---------|---------|
+| `WEB_PORT` | `8080` | Listen port |
+| `WEB_ACCESS_TOKEN` | *(required in prod)* | `?token=` or Bearer auth |
+| `WEB_CACHE_TTL_SECONDS` | `300` | Cache DB reads for 5 min |
+
 ## Key settings
 
 | Setting | Production default | Meaning |
